@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Starter Kit - Vector Valley</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    input { user-select: text; }
+    body { margin: 0; background: #1a1b26; color: #fff; font-family: monospace; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; touch-action: none; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; background: #24283b; font-size: 12px; }
+    .topbar-right { display: flex; align-items: center; gap: 8px; }
+    #btn-save { padding: 6px 10px; border-radius: 4px; border: none; background: #7aa2f7; color: #1a1b26; font-weight: bold; cursor: pointer; }
+    #btn-save:disabled { opacity: 0.5; cursor: not-allowed; }
+    .screen { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 8px; min-height: 0; }
+    canvas { width: 100%; max-width: 720px; max-height: 100%; aspect-ratio: 3/2; image-rendering: pixelated; border: 4px solid #414868; border-radius: 8px; background: #11131c; }
+    .controls { display: none; height: 34dvh; padding: 12px 24px; justify-content: space-between; align-items: center; background: #24283b; }
+    @media (pointer: coarse) { .controls { display: flex; } }
+    .dpad { display: grid; grid-template-columns: repeat(3, 48px); grid-template-rows: repeat(3, 48px); gap: 4px; }
+    .btn { background: #414868; border: none; border-radius: 8px; color: #fff; font-size: 18px; touch-action: none; }
+    .btn:active { background: #7aa2f7; color: #1a1b26; }
+    #login-box { position: fixed; inset: 0; background: #1a1b26; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; z-index: 10; padding: 16px; }
+    #login-form { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+    #login-form input, #login-form button { width: 240px; padding: 9px; border-radius: 4px; border: none; font-family: monospace; }
+    #login-error { color: #f7768e; font-size: 12px; max-width: 280px; text-align: center; min-height: 16px; }
+    #save-msg { color: #9ece6a; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div id="login-box">
+    <h3>Vector Valley (SQLite Starter)</h3>
+    <form id="login-form">
+      <input id="uname" placeholder="Nama pengguna / NIM" autocomplete="username" required />
+      <input id="upass" type="password" placeholder="Kata sandi akun uji" autocomplete="current-password" required />
+      <button id="btn-go" type="submit" style="background:#7aa2f7;color:#1a1b26;font-weight:bold;cursor:pointer;">Login dan Muat Progres</button>
+    </form>
+    <p id="login-error"></p>
+  </div>
+
+  <div class="topbar">
+    <span id="status">Belum login</span>
+    <div class="topbar-right">
+      <span id="save-msg"></span>
+      <button id="btn-save" disabled>💾 Simpan ke SQLite</button>
+    </div>
+  </div>
+  <div class="screen">
+    <canvas id="gba" width="240" height="160"></canvas>
+    <p id="hud" style="font-size:12px;color:#a9b1d6;text-align:center;">Login untuk mulai bermain.</p>
+  </div>
+  <div class="controls">
+    <div class="dpad">
+      <div></div><button class="btn" data-bit="1" type="button">▲</button><div></div>
+      <button class="btn" data-bit="4" type="button">◀</button><div></div><button class="btn" data-bit="8" type="button">▶</button>
+      <div></div><button class="btn" data-bit="2" type="button">▼</button><div></div>
+    </div>
+  </div>
+
+  <script type="module">
+    const loginForm = document.getElementById('login-form');
+    const loginBox = document.getElementById('login-box');
+    const loginErr = document.getElementById('login-error');
+    const statusEl = document.getElementById('status');
+    const hudEl = document.getElementById('hud');
+    const saveMsgEl = document.getElementById('save-msg');
+    const loginBtn = document.getElementById('btn-go');
+    const saveBtn = document.getElementById('btn-save');
+    const unameInput = document.getElementById('uname');
+    const upassInput = document.getElementById('upass');
+
+    let engine = null;
+    let animId = null;
+    let mask = 0;
+
+    const keys = {
+      ArrowUp: 1, KeyW: 1,
+      ArrowDown: 2, KeyS: 2,
+      ArrowLeft: 4, KeyA: 4,
+      ArrowRight: 8, KeyD: 8,
+    };
+
+    window.addEventListener('keydown', (e) => {
+      if (!engine) return;
+      if (keys[e.code]) {
+        e.preventDefault();
+        mask |= keys[e.code];
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (keys[e.code]) {
+        mask &= ~keys[e.code];
+      }
+    });
+    window.addEventListener('blur', () => {
+      mask = 0;
+    });
+
+    document.querySelectorAll('[data-bit]').forEach((btn) => {
+      const bit = Number(btn.dataset.bit);
+      const release = () => { mask &= ~bit; };
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        mask |= bit;
+      });
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('pointerleave', release);
+    });
+
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (loginBtn.disabled) return;
+      loginBtn.disabled = true;
+      loginErr.textContent = '';
+
+      try {
+        const resp = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: unameInput.value.trim(),
+            password: upassInput.value,
+          }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          loginErr.textContent = data.error || 'Login gagal.';
+          return;
+        }
+
+        let wasmMod;
+        try {
+          wasmMod = await import('./pkg/game_wasm.js');
+        } catch (impErr) {
+          loginErr.textContent = 'WASM belum dikompilasi. Jalankan: cd game_wasm && wasm-pack build --target web --out-dir ../public/pkg';
+          console.error(impErr);
+          return;
+        }
+
+        const wasm = await wasmMod.default();
+        engine = new wasmMod.GameEngine(data.pos_x, data.pos_y);
+        const userId = data.user_id;
+        upassInput.value = '';
+        saveMsgEl.textContent = '';
+
+        loginBox.style.display = 'none';
+        saveBtn.disabled = false;
+        statusEl.textContent = `ID pengguna: ${userId}`;
+
+        const ctx = document.getElementById('gba').getContext('2d');
+
+        function loop() {
+          try {
+            engine.set_input(mask);
+            engine.update();
+            const px = new Uint8ClampedArray(wasm.memory.buffer, engine.get_buffer_ptr(), 240 * 160 * 4);
+            ctx.putImageData(new ImageData(px, 240, 160), 0, 0);
+            const posText = `(${engine.get_pos_x().toFixed(1)}, ${engine.get_pos_y().toFixed(1)})`;
+            statusEl.textContent = `ID pengguna: ${userId} | Posisi: ${posText}`;
+            hudEl.style.color = engine.is_spotted() ? '#f7768e' : '#a9b1d6';
+            hudEl.textContent = engine.is_spotted()
+              ? '⚠️ TERDETEKSI OLEH TRAINER! (Bab 3.2, hasil kali titik)'
+              : 'Gerak: WASD atau tombol panah | Lantai es: inersia | Dinding: proyeksi (Bab 3.3)';
+            animId = requestAnimationFrame(loop);
+          } catch (err) {
+            hudEl.style.color = '#f7768e';
+            hudEl.textContent = 'Eksekusi WASM terhenti. Periksa konsol peramban dan jalankan cargo test untuk memeriksa fungsi todo!() di game_wasm/src/linalg.rs.';
+            console.error(err);
+            if (animId) cancelAnimationFrame(animId);
+          }
+        }
+
+        animId = requestAnimationFrame(loop);
+      } catch (err) {
+        loginErr.textContent = `Terjadi kesalahan: ${err.message}`;
+        console.error(err);
+      } finally {
+        loginBtn.disabled = false;
+      }
+    });
+
+    saveBtn.addEventListener('click', async () => {
+      if (!engine || saveBtn.disabled) return;
+      saveBtn.disabled = true;
+      saveMsgEl.textContent = 'Menyimpan...';
+      try {
+        const resp = await fetch('/api/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pos_x: engine.get_pos_x(),
+            pos_y: engine.get_pos_y(),
+          }),
+        });
+        if (resp.status === 401) {
+          cancelAnimationFrame(animId);
+          engine = null;
+          mask = 0;
+          loginBox.style.display = '';
+          statusEl.textContent = 'Belum login';
+          saveMsgEl.textContent = '';
+          loginErr.textContent = 'Sesi berakhir. Silakan login kembali.';
+          upassInput.focus();
+          return;
+        }
+        if (!resp.ok) {
+          const data = await resp.json().catch(() => ({}));
+          saveMsgEl.style.color = '#f7768e';
+          saveMsgEl.textContent = data.error || 'Gagal menyimpan progres.';
+          return;
+        }
+        saveMsgEl.style.color = '#9ece6a';
+        saveMsgEl.textContent = 'Progres tersimpan di game.db.';
+        setTimeout(() => {
+          if (saveMsgEl.textContent === 'Progres tersimpan di game.db.') {
+            saveMsgEl.textContent = '';
+          }
+        }, 2500);
+      } catch (err) {
+        saveMsgEl.style.color = '#f7768e';
+        saveMsgEl.textContent = 'Gagal terhubung ke server.';
+        console.error(err);
+      } finally {
+        saveBtn.disabled = !engine;
+      }
+    });
+  </script>
+</body>
+</html>
