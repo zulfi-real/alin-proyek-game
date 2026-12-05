@@ -160,7 +160,7 @@
             hudEl.style.color = engine.is_spotted() ? '#f7768e' : '#a9b1d6';
             hudEl.textContent = engine.is_spotted()
               ? '⚠️ TERDETEKSI OLEH TRAINER! (Bab 3.2, hasil kali titik)'
-              : 'WASD/panah | Es: inersia | Dinding: proyeksi (Bab 3.3) | Sungai biru: v = u + w';
+              : 'Gerak: WASD atau tombol panah | Lantai es: inersia | Dinding: proyeksi (Bab 3.3)';
             animId = requestAnimationFrame(loop);
           } catch (err) {
             hudEl.style.color = '#f7768e';
