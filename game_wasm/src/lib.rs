@@ -16,6 +16,11 @@ const BTN_RIGHT: u8 = 1 << 3;
 const WIND_X: f32 = 0.0;
 const WIND_Y: f32 = 0.7;
 
+// Opsi 2 (NPC Trainer Patroli): titik patroli P1 <-> P2 dan kecepatan gerak.
+const PATROL_P1: Vec2 = Vec2 { x: 176.0, y: 64.0 };
+const PATROL_P2: Vec2 = Vec2 { x: 176.0, y: 112.0 };
+const TRAINER_SPEED: f32 = 0.6;
+
 // 0 = Rumput, 1 = Dinding, 2 = Lantai Es, 3 = Sungai / Zona Angin
 const MAP: [[u8; 15]; 10] = [
     [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
@@ -45,6 +50,7 @@ pub struct GameEngine {
     player_vel: Vec2,
     trainer_pos: Vec2,
     trainer_dir: Vec2,
+    trainer_target: Vec2,
     spotted: bool,
     input_mask: u8,
 }
@@ -58,7 +64,8 @@ impl GameEngine {
             player_pos: Vec2::new(pos_x, pos_y),
             player_vel: Vec2::new(0.0, 0.0),
             trainer_pos: Vec2::new(176.0, 96.0),
-            trainer_dir: Vec2::new(-1.0, 0.0),
+            trainer_dir: Vec2::new(0.0, -1.0),
+            trainer_target: PATROL_P1,
             spotted: false,
             input_mask: 0,
         };
@@ -126,6 +133,8 @@ impl GameEngine {
         }
         self.player_pos = next;
 
+        self.update_trainer_patrol();
+
         self.spotted = trainer_can_see(
             self.trainer_pos,
             self.trainer_dir,
@@ -134,6 +143,27 @@ impl GameEngine {
             60.0,
         );
         self.render();
+    }
+
+    fn update_trainer_patrol(&mut self) {
+        let to_target = self.trainer_target.sub(self.trainer_pos);
+        let dist = to_target.norm();
+        if dist <= TRAINER_SPEED {
+            if dist > 1e-6 {
+                self.trainer_dir = to_target.normalize();
+            }
+            self.trainer_pos = self.trainer_target;
+            self.trainer_target = if self.trainer_target == PATROL_P1 {
+                PATROL_P2
+            } else {
+                PATROL_P1
+            };
+        } else {
+            let dir = to_target.normalize();
+            let step = TRAINER_SPEED.min(dist);
+            self.trainer_pos = self.trainer_pos.add(dir.scale(step));
+            self.trainer_dir = dir;
+        }
     }
 
     fn tile_at(&self, px: f32, py: f32) -> u8 {
@@ -208,5 +238,47 @@ impl GameEngine {
             12,
             [225, 55, 55, 255],
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_trainer_patrol_and_los_update() {
+        let mut engine = GameEngine::new(176.0, 32.0);
+        assert_eq!(engine.trainer_pos, Vec2::new(176.0, 96.0));
+        assert_eq!(engine.trainer_dir, Vec2::new(0.0, -1.0));
+        assert_eq!(engine.trainer_target, PATROL_P1);
+
+        // Jarak awal ke P1 = 32.0 px -> butuh 54 update (53 * 0.6 = 31.8, sisa 0.2 <= 0.6).
+        for _ in 0..53 {
+            engine.update();
+            assert_eq!(engine.trainer_target, PATROL_P1);
+            assert!(engine.trainer_pos.y > PATROL_P1.y);
+            assert!((engine.trainer_dir.x).abs() < 1e-6 && (engine.trainer_dir.y + 1.0).abs() < 1e-6);
+        }
+
+        // Update ke-54 harus berhenti tepat di P1 tanpa overshoot dan membalik target ke P2.
+        engine.update();
+        assert_eq!(engine.trainer_pos, PATROL_P1);
+        assert_eq!(engine.trainer_target, PATROL_P2);
+        // Pada posisi P1 (176, 64) menghadap ke atas (0, -1), pemain di (176, 32) berjarak 32 <= 72 terlihat.
+        assert!(engine.is_spotted());
+
+        // Update berikutnya bergerak menuju P2 dan trainer_dir berbalik ke bawah (0, 1).
+        engine.update();
+        assert!(engine.trainer_pos.y > PATROL_P1.y);
+        assert!((engine.trainer_dir.x).abs() < 1e-6 && (engine.trainer_dir.y - 1.0).abs() < 1e-6);
+        assert!(!engine.is_spotted());
+
+        // Sisa 80 update (karena akumulasi pembulatan f32 dari 0.6 membuat jarak di update ke-80 tersisa ~0.00012)
+        // sehingga tepat berhenti di P2 pada update ke-81 dari P1.
+        for _ in 0..80 {
+            engine.update();
+        }
+        assert_eq!(engine.trainer_pos, PATROL_P2);
+        assert_eq!(engine.trainer_target, PATROL_P1);
     }
 }
