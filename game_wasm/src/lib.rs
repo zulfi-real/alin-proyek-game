@@ -11,16 +11,21 @@ const BTN_DOWN: u8 = 1 << 1;
 const BTN_LEFT: u8 = 1 << 2;
 const BTN_RIGHT: u8 = 1 << 3;
 
-// 0 = Rumput, 1 = Dinding, 2 = Lantai Es
+// Opsi 1 (Wind Zone): vektor gaya arus sungai w = (WIND_X, WIND_Y) yang ditambahkan
+// ke kecepatan pemain setiap frame saat berada di tile 3.
+const WIND_X: f32 = 0.0;
+const WIND_Y: f32 = 0.7;
+
+// 0 = Rumput, 1 = Dinding, 2 = Lantai Es, 3 = Sungai / Zona Angin
 const MAP: [[u8; 15]; 10] = [
     [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
     [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
-    [1, 0, 0, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 1],
-    [1, 0, 0, 2, 2, 2, 2, 2, 0, 0, 1, 1, 0, 0, 1],
-    [1, 0, 0, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 1],
-    [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
-    [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
-    [1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+    [1, 0, 0, 2, 2, 2, 2, 2, 0, 0, 0, 0, 3, 0, 1],
+    [1, 0, 0, 2, 2, 2, 2, 2, 0, 0, 1, 1, 3, 0, 1],
+    [1, 0, 0, 2, 2, 2, 2, 2, 0, 0, 0, 0, 3, 0, 1],
+    [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 1],
+    [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 1],
+    [1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 1],
     [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
     [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 ];
@@ -105,6 +110,10 @@ impl GameEngine {
         } else {
             self.player_vel = input.normalize().scale(1.5);
         }
+        // Opsi 1 (Bab 3.1): penjumlahan vektor, kecepatan akhir v = u + w.
+        if tile == 3 {
+            self.player_vel = self.player_vel.add(Vec2::new(WIND_X, WIND_Y));
+        }
 
         let mut next = self.player_pos.add(self.player_vel);
         if self.hits_wall(next.x, self.player_pos.y) {
@@ -166,9 +175,19 @@ impl GameEngine {
                 let c = match MAP[ty][tx] {
                     1 => [45, 90, 55, 255],
                     2 => [165, 225, 250, 255],
+                    3 => [50, 110, 190, 255],
                     _ => [130, 200, 100, 255],
                 };
                 self.draw_rect(tx as i32 * 16, ty as i32 * 16, 16, 16, c);
+                if MAP[ty][tx] == 3 {
+                    // Panah arus sungai (searah vektor w, yaitu ke bawah).
+                    let (x, y) = (tx as i32 * 16, ty as i32 * 16);
+                    let a = [190, 225, 255, 255];
+                    self.draw_rect(x + 7, y + 3, 2, 7, a);
+                    self.draw_rect(x + 5, y + 9, 6, 2, a);
+                    self.draw_rect(x + 6, y + 11, 4, 2, a);
+                    self.draw_rect(x + 7, y + 13, 2, 1, a);
+                }
             }
         }
         let (tx, ty) = (self.trainer_pos.x as i32, self.trainer_pos.y as i32);
