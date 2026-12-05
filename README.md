@@ -168,3 +168,15 @@ Unggah hasil pekerjaanmu pada penugasan di **Microsoft Teams** dengan menyertaka
 2. **Berkas `server/game.db`** hasil pengujianmu sendiri di dalam paket pengumpulan (berisi minimal satu akun dengan nama atau NIM-mu, serta kolom baru hasil migrasi SQLite). *(Catatan: apabila kamu juga meng-commit ke Git pribadi, file `.db` ada di `.gitignore`, sehingga perlu ditambahkan eksplisit dengan `git add -f server/game.db`.)*
 3. **Penjelasan singkat (3-5 kalimat)** di bagian bawah `README.md` (dan pada Isian 5.1 di Jobsheet) mengenai **modifikasi vektor** yang kamu buat.
 4. **Berkas [`docs/JOBSHEET_BAB3_VECTOR_VALLEY.docx`](docs/JOBSHEET_BAB3_VECTOR_VALLEY.docx)** yang telah diisi lengkap (potongan kode, tangkapan layar yang menunjukkan terminal, peramban, dan isi `game.db`, serta jawaban analisis).
+
+---
+
+## 8. Penjelasan Modifikasi Vektor Kelompok
+
+### Opsi 1 - Wind Zone / Arus Sungai
+
+Kami mengerjakan Opsi 1 (Wind Zone): tile sungai (nilai 3) pada `MAP` menambahkan vektor gaya konstan $\mathbf{w} = (0,\; 0{,}7)$ ke kecepatan pemain setiap frame sehingga kecepatan akhirnya $\mathbf{v} = \mathbf{u} + \mathbf{w}$ (penjumlahan vektor, Bab 3.1) memakai `Vec2::add`. Tile sungai digambar berwarna biru dengan panah searah $\mathbf{w}$, sedangkan tabrakan dinding tetap memakai proyeksi ortogonal $\mathbf{v} - \text{proj}_{\mathbf{n}}(\mathbf{v})$ sehingga pemain yang terdorong ke tembok meluncur mulus. Menurut rumus, pemain yang diam di sungai hanyut ke bawah 0,7 piksel/frame, searah arus lajunya 1,5 + 0,7 = 2,2 piksel/frame, dan melawan arus hanya 1,5 − 0,7 = 0,8 piksel/frame, yang dapat diamati langsung di browser.
+
+### Opsi 2 - NPC Trainer Patroli
+
+Pada modifikasi Opsi 2, NPC Trainer dibuat berpatroli bolak-balik secara otomatis antara titik $\mathbf{p}_1 = (176, 64)$ dan $\mathbf{p}_2 = (176, 112)$ dengan kecepatan tetap $0.6$ piksel per *update*. Setiap *frame*, program menghitung vektor selisih $\mathbf{d} = \mathbf{p}_{\text{target}} - \mathbf{p}_{\text{trainer}}$ (`Vec2::sub`) beserta panjangnya $\|\mathbf{d}\|$ (`Vec2::norm`), lalu menormalisasinya menjadi vektor satuan $\hat{\mathbf{d}} = \mathbf{d}/\|\mathbf{d}\|$ (`Vec2::normalize`) untuk menggeser posisi Trainer dan memperbarui vektor arah hadap `trainer_dir` secara dinamis. Ketika jarak sisa $\|\mathbf{d}\| \le 0.6$, posisi Trainer ditempatkan tepat di titik tujuan agar tidak terjadi *overshoot* dan target patroli dibalik ke titik lawannya, kemudian deteksi `trainer_can_see` (berbasis norma dan hasil kali titik Bab 3.2) dievaluasi ulang mengikuti posisi dan arah hadap terbaru. Pengujian unit `test_trainer_patrol_and_los_update` pada `game_wasm/src/lib.rs` membuktikan Trainer bergerak menuju `P1`, berhenti tepat di titik tujuan tanpa *overshoot*, berbalik arah menuju `P2`, serta mendeteksi pemain secara akurat saat berada di dalam sudut pandang patrolinya.
