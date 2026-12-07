@@ -1,0 +1,5 @@
+/game_wasm/target/
+/server/target/
+/public/pkg/
+/server/game.db
+/server/game.db-*
